@@ -1,0 +1,86 @@
+[
+  {
+    "id": "11",
+    "company": "Tech Corp Inc",
+    "date": "Sep 05, 2022",
+    "amount": 4500,
+    "category": "income"
+  },
+  {
+    "id": "12",
+    "company": "Freelance Project",
+    "date": "Sep 03, 2022",
+    "amount": 850,
+    "category": "income"
+  },
+  {
+    "id": "1",
+    "company": "Shell",
+    "date": "Sep 01, 2022",
+    "amount": -45,
+    "category": "food"
+  },
+  {
+    "id": "2",
+    "company": "SM Supermart",
+    "date": "Sep 01, 2022",
+    "amount": -235,
+    "category": "shopping"
+  },
+  {
+    "id": "3",
+    "company": "PinelabsPOS",
+    "date": "Sep 31, 2022",
+    "amount": -164,
+    "category": "shopping"
+  },
+  {
+    "id": "4",
+    "company": "AMAZON",
+    "date": "Aug 31, 2022",
+    "amount": -204,
+    "category": "shopping"
+  },
+  {
+    "id": "5",
+    "company": "Rent",
+    "date": "Aug 30, 2022",
+    "amount": -1200,
+    "category": "bills"
+  },
+  {
+    "id": "6",
+    "company": "Water Bill",
+    "date": "Aug 29, 2022",
+    "amount": -85,
+    "category": "bills"
+  },
+  {
+    "id": "7",
+    "company": "Electric Bill",
+    "date": "Aug 29, 2022",
+    "amount": -145,
+    "category": "bills"
+  },
+  {
+    "id": "8",
+    "company": "Restaurant",
+    "date": "Aug 28, 2022",
+    "amount": -76,
+    "category": "food"
+  },
+  {
+    "id": "9",
+    "company": "Grocery Store",
+    "date": "Aug 27, 2022",
+    "amount": -189,
+    "category": "food"
+  },
+  {
+    "id": "10",
+    "company": "Internet",
+    "date": "Aug 25, 2022",
+    "amount": -89,
+    "category": "bills"
+  }
+]
