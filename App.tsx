@@ -1,3 +1,4 @@
+import "react-native-url-polyfill/auto";
 import React, { useState, useEffect } from "react";
 import { StatusBar } from "expo-status-bar";
 import { StyleSheet, View, Text } from "react-native";
@@ -7,12 +8,15 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
 
 import SplashScreen from "./src/screens/SplashScreen";
-import PinEntryScreen from "./src/screens/PinEntry/PinEntryScreen";
 import Home from "./src/screens/Home/Home";
 import HomeStack from "./src/navigation/AppNavigator";
 import InsightsScreen from "./src/screens/Insights/InsightsScreen";
 import ProfileScreen from "./src/screens/Profile/ProfileScreen";
 import AllBudgetCategoriesScreen from "./src/screens/Categories/AllBudgetCategoriesScreen";
+
+// Import authentication components
+import { AuthProvider } from "./src/contexts/AuthContext";
+import { AuthWrapper } from "./src/screens/Auth/AuthWrapper";
 
 // Define styles
 const styles = StyleSheet.create({
@@ -63,7 +67,6 @@ export default function App() {
     }
   }
   const [showSplash, setShowSplash] = useState(true);
-  const [isPinVerified, setIsPinVerified] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -73,24 +76,11 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
-  const handlePinSuccess = () => {
-    setIsPinVerified(true);
-  };
-
   if (showSplash) {
     return (
       <View style={styles.container}>
         <StatusBar style="light" />
         <SplashScreen />
-      </View>
-    );
-  }
-
-  if (!isPinVerified) {
-    return (
-      <View style={styles.container}>
-        <StatusBar style="light" />
-        <PinEntryScreen onSuccess={handlePinSuccess} />
       </View>
     );
   }
@@ -111,77 +101,81 @@ export default function App() {
   };
 
   return (
-    <NavigationContainer theme={DarkTheme}>
-      <StatusBar style="light" />
-      <Tab.Navigator
-        screenOptions={({ route }) => ({
-          tabBarIcon: ({ focused, color, size }) => {
-            let iconName: any;
+    <AuthProvider>
+      <AuthWrapper>
+        <NavigationContainer theme={DarkTheme}>
+          <StatusBar style="light" />
+          <Tab.Navigator
+            screenOptions={({ route }) => ({
+              tabBarIcon: ({ focused, color, size }) => {
+                let iconName: any;
 
-            if (route.name === "Home") {
-              iconName = focused ? "home" : "home-outline";
-            } else if (route.name === "AllBudgets") {
-              iconName = focused ? "albums" : "albums-outline";
-            } else if (route.name === "Insights") {
-              iconName = focused ? "bar-chart" : "bar-chart-outline";
-            } else if (route.name === "Profile") {
-              iconName = focused ? "person" : "person-outline";
-            }
+                if (route.name === "Home") {
+                  iconName = focused ? "home" : "home-outline";
+                } else if (route.name === "AllBudgets") {
+                  iconName = focused ? "albums" : "albums-outline";
+                } else if (route.name === "Insights") {
+                  iconName = focused ? "bar-chart" : "bar-chart-outline";
+                } else if (route.name === "Profile") {
+                  iconName = focused ? "person" : "person-outline";
+                }
 
-            return <Ionicons name={iconName} size={size} color={color} />;
-          },
-          tabBarActiveTintColor: "#FFB86B", // Updated to match theme's accent color
-          tabBarInactiveTintColor: "#cac9df", // Light gray for inactive tabs
-          tabBarStyle: {
-            backgroundColor: "#18192b", // Dark background
-            borderTopWidth: 1,
-            borderTopColor: "rgba(255, 255, 255, 0.05)",
-            paddingBottom: 8,
-            paddingTop: 8,
-            height: 64,
-            elevation: 10,
-            shadowColor: "#000",
-            shadowOffset: { width: 0, height: -3 },
-            shadowOpacity: 0.2,
-            shadowRadius: 4,
-          },
-          tabBarLabelStyle: {
-            fontSize: 12,
-            fontWeight: "500",
-            marginBottom: 3,
-          },
-          headerShown: false,
-        })}
-      >
-        <Tab.Screen
-          name="Home"
-          component={HomeStack}
-          options={{
-            tabBarLabel: "Budget",
-          }}
-        />
-        <Tab.Screen
-          name="AllBudgets"
-          component={AllBudgetCategoriesScreen}
-          options={{
-            tabBarLabel: "Categories",
-          }}
-        />
-        <Tab.Screen
-          name="Insights"
-          component={InsightsScreen}
-          options={{
-            tabBarLabel: "Insights",
-          }}
-        />
-        <Tab.Screen
-          name="Profile"
-          component={ProfileScreen}
-          options={{
-            tabBarLabel: "Account",
-          }}
-        />
-      </Tab.Navigator>
-    </NavigationContainer>
+                return <Ionicons name={iconName} size={size} color={color} />;
+              },
+              tabBarActiveTintColor: "#FFB86B", // Updated to match theme's accent color
+              tabBarInactiveTintColor: "#cac9df", // Light gray for inactive tabs
+              tabBarStyle: {
+                backgroundColor: "#18192b", // Dark background
+                borderTopWidth: 1,
+                borderTopColor: "rgba(255, 255, 255, 0.05)",
+                paddingBottom: 8,
+                paddingTop: 8,
+                height: 64,
+                elevation: 10,
+                shadowColor: "#000",
+                shadowOffset: { width: 0, height: -3 },
+                shadowOpacity: 0.2,
+                shadowRadius: 4,
+              },
+              tabBarLabelStyle: {
+                fontSize: 12,
+                fontWeight: "500",
+                marginBottom: 3,
+              },
+              headerShown: false,
+            })}
+          >
+            <Tab.Screen
+              name="Home"
+              component={HomeStack}
+              options={{
+                tabBarLabel: "Budget",
+              }}
+            />
+            <Tab.Screen
+              name="AllBudgets"
+              component={AllBudgetCategoriesScreen}
+              options={{
+                tabBarLabel: "Categories",
+              }}
+            />
+            <Tab.Screen
+              name="Insights"
+              component={InsightsScreen}
+              options={{
+                tabBarLabel: "Insights",
+              }}
+            />
+            <Tab.Screen
+              name="Profile"
+              component={ProfileScreen}
+              options={{
+                tabBarLabel: "Account",
+              }}
+            />
+          </Tab.Navigator>
+        </NavigationContainer>
+      </AuthWrapper>
+    </AuthProvider>
   );
 }

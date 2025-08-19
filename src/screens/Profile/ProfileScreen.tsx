@@ -7,18 +7,13 @@ import {
   ScrollView,
   Image,
   Platform,
+  Alert,
+  ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import ChangePINModal from "../../components/ChangePINModal";
 import { emit } from "../../lib/eventBus";
-
-// Define user data
-const user = {
-  name: "Nate Walchenbach",
-  phone: "+1 (425) 422-2001",
-  email: "nate.walchenbach@example.com",
-  avatar: "https://randomuser.me/api/portraits/men/44.jpg",
-};
+import { useAuth } from "../../contexts/AuthContext";
+import { getVerificationStatusMessage } from "../../utils/userVerification";
 
 // Define bank account data
 const bankAccounts = [
@@ -64,12 +59,61 @@ const ProfileItem: React.FC<ProfileItemProps> = ({
 
 const ProfileScreen = () => {
   const [activeSection, setActiveSection] = useState("profile");
-  const [isPinModalVisible, setIsPinModalVisible] = useState(false);
   const [plaidStatus, setPlaidStatus] = useState<string | null>(null);
   const [plaidItems, setPlaidItems] = useState<any[]>([]);
   const [plaidLoading, setPlaidLoading] = useState(false);
   const [plaidSyncing, setPlaidSyncing] = useState(false);
   const [plaidError, setPlaidError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  // Get user from auth context
+  const { user, signOut, verificationStatus } = useAuth();
+
+  // Handle sign out
+  const handleSignOut = () => {
+    if (signingOut) return; // Prevent multiple sign out attempts
+
+    Alert.alert("Sign Out", "Are you sure you want to sign out?", [
+      {
+        text: "Cancel",
+        style: "cancel",
+      },
+      {
+        text: "Sign Out",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            setSigningOut(true);
+            console.log("Attempting to sign out...");
+
+            const { error } = await signOut();
+
+            if (error) {
+              console.error("Sign out error:", error);
+              Alert.alert(
+                "Sign Out Failed",
+                error.message ||
+                  "An error occurred while signing out. Please try again.",
+                [{ text: "OK" }]
+              );
+            } else {
+              console.log("Sign out successful");
+              // Optional: Show success message (though user will be redirected)
+            }
+          } catch (error) {
+            console.error("Sign out catch error:", error);
+            Alert.alert(
+              "Sign Out Failed",
+              "An unexpected error occurred. Please try again.",
+              [{ text: "OK" }]
+            );
+          } finally {
+            setSigningOut(false);
+          }
+        },
+      },
+    ]);
+  };
 
   // Resolve API base for mobile (Android emulator vs iOS)
   const API_BASE = (() => {
@@ -287,26 +331,47 @@ const ProfileScreen = () => {
                 <Ionicons name="chevron-forward" size={20} color="#cac9df" />
               </TouchableOpacity>
 
+              {/* Sign Out Button */}
               <TouchableOpacity
-                style={styles.settingsItem}
-                onPress={() => setIsPinModalVisible(true)}
+                style={[
+                  styles.settingsItem,
+                  {
+                    borderTopWidth: 1,
+                    borderTopColor: "#333",
+                    marginTop: 16,
+                    paddingTop: 16,
+                    opacity: signingOut ? 0.5 : 1,
+                  },
+                ]}
+                onPress={handleSignOut}
+                disabled={signingOut}
               >
                 <View style={styles.settingsItemLeft}>
                   <View style={styles.settingsIconContainer}>
-                    <Ionicons
-                      name="lock-closed-outline"
-                      size={20}
-                      color="#FFB86B"
-                    />
+                    {signingOut ? (
+                      <ActivityIndicator size="small" color="#FF6B6B" />
+                    ) : (
+                      <Ionicons
+                        name="log-out-outline"
+                        size={20}
+                        color="#FF6B6B"
+                      />
+                    )}
                   </View>
                   <View>
-                    <Text style={styles.settingsItemTitle}>Change PIN</Text>
+                    <Text
+                      style={[styles.settingsItemTitle, { color: "#FF6B6B" }]}
+                    >
+                      {signingOut ? "Signing Out..." : "Sign Out"}
+                    </Text>
                     <Text style={styles.settingsItemSubtitle}>
-                      Update your security PIN
+                      Sign out of your account
                     </Text>
                   </View>
                 </View>
-                <Ionicons name="chevron-forward" size={20} color="#cac9df" />
+                {!signingOut && (
+                  <Ionicons name="chevron-forward" size={20} color="#FF6B6B" />
+                )}
               </TouchableOpacity>
             </View>
 
@@ -400,18 +465,31 @@ const ProfileScreen = () => {
           <View style={styles.profileContainer}>
             <ProfileItem
               label="Name"
-              value={user.name}
+              value={
+                user?.user_metadata?.full_name ||
+                user?.email?.split("@")[0] ||
+                "User"
+              }
               iconName="person-outline"
             />
             <ProfileItem
               label="Phone"
-              value={user.phone}
+              value={user?.phone || user?.user_metadata?.phone || "Not set"}
               iconName="call-outline"
             />
             <ProfileItem
               label="Email"
-              value={user.email}
+              value={user?.email || "Not available"}
               iconName="mail-outline"
+            />
+            <ProfileItem
+              label="Verification Status"
+              value={getVerificationStatusMessage(user)}
+              iconName={
+                verificationStatus.isVerified
+                  ? "checkmark-circle-outline"
+                  : "warning-outline"
+              }
             />
           </View>
         );
@@ -425,7 +503,18 @@ const ProfileScreen = () => {
         <View style={styles.profileHeader}>
           <View style={styles.profileHeaderContent}>
             <View style={styles.avatarSection}>
-              <Image source={{ uri: user.avatar }} style={styles.avatarImage} />
+              <Image
+                source={{
+                  uri:
+                    user?.user_metadata?.avatar_url ||
+                    `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                      user?.user_metadata?.full_name ||
+                        user?.email?.split("@")[0] ||
+                        "User"
+                    )}&background=FFB86B&color=18192b`,
+                }}
+                style={styles.avatarImage}
+              />
               <TouchableOpacity style={styles.avatarEditButton}>
                 <Ionicons
                   name="cloud-upload-outline"
@@ -435,7 +524,11 @@ const ProfileScreen = () => {
               </TouchableOpacity>
             </View>
             <View>
-              <Text style={styles.profileName}>{user.name}</Text>
+              <Text style={styles.profileName}>
+                {user?.user_metadata?.full_name ||
+                  user?.email?.split("@")[0] ||
+                  "User"}
+              </Text>
               <Text style={styles.profileStatus}>Premium Member</Text>
             </View>
           </View>
@@ -472,12 +565,6 @@ const ProfileScreen = () => {
         {/* Content Area */}
         <View style={styles.contentWrapper}>{renderSectionContent()}</View>
       </ScrollView>
-
-      {/* PIN Change Modal */}
-      <ChangePINModal
-        visible={isPinModalVisible}
-        onClose={() => setIsPinModalVisible(false)}
-      />
     </>
   );
 };

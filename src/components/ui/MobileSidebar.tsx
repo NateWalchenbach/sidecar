@@ -29,6 +29,8 @@ const MENU_ITEMS: MenuItem[] = [
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
 const SIDEBAR_WIDTH = Math.min(300, SCREEN_WIDTH * 0.82);
+// Leave space for the main screen greeting/header so the sidebar does not cover it
+const TOP_OFFSET = 120; // adjust as needed if header height changes
 
 const MobileSidebar: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -83,7 +85,9 @@ const MobileSidebar: React.FC = () => {
       </TouchableOpacity>
 
       {open && (
-        <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]}>
+        <Animated.View
+          style={[styles.overlay, { opacity: overlayOpacity, top: TOP_OFFSET }]}
+        >
           <TouchableOpacity
             style={styles.overlayTouchable}
             onPress={closeSidebar}
@@ -91,7 +95,12 @@ const MobileSidebar: React.FC = () => {
         </Animated.View>
       )}
 
-      <Animated.View style={[styles.sidebar, { transform: [{ translateX }] }]}>
+      <Animated.View
+        style={[
+          styles.sidebar,
+          { transform: [{ translateX }], top: TOP_OFFSET },
+        ]}
+      >
         <View style={styles.headerRow}>
           <Text style={styles.brand}>Budget Tracker</Text>
           <TouchableOpacity onPress={closeSidebar}>
@@ -137,21 +146,19 @@ const styles = StyleSheet.create({
   overlay: {
     position: "absolute",
     left: 0,
-    top: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: "rgba(0,0,0,0.40)",
     zIndex: 20,
   },
   overlayTouchable: { flex: 1 },
   sidebar: {
     position: "absolute",
-    top: 0,
     left: 0,
     bottom: 0,
     width: SIDEBAR_WIDTH,
     backgroundColor: "#18192b",
-    paddingTop: 54,
+    paddingTop: 34,
     paddingHorizontal: 18,
     zIndex: 25,
     shadowColor: "#000",

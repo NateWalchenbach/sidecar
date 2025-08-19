@@ -18,6 +18,7 @@ export type Transaction = {
   icon?: string;
   category?: string;
   description?: string; // Added optional description field
+  plaid_transaction_id?: string; // Added for Plaid integration
 };
 
 interface TransactionCardProps {
