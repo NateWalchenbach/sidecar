@@ -7,9 +7,11 @@ import {
   Animated,
   Easing,
   Dimensions,
+  Platform,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 interface MenuItem {
   icon: keyof typeof Ionicons.glyphMap;
@@ -34,9 +36,13 @@ const TOP_OFFSET = 120; // adjust as needed if header height changes
 
 const MobileSidebar: React.FC = () => {
   const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   const translateX = React.useRef(new Animated.Value(-SIDEBAR_WIDTH)).current;
   const overlayOpacity = React.useRef(new Animated.Value(0)).current;
+
+  // Calculate safe top position for gear button (accounting for app header)
+  const safeTop = Platform.OS === "ios" ? insets.top + 15 : 25;
 
   const openSidebar = () => {
     setOpen(true);
@@ -79,9 +85,12 @@ const MobileSidebar: React.FC = () => {
 
   return (
     <>
-      {/* Toggle button (hamburger) */}
-      <TouchableOpacity style={styles.hamburger} onPress={openSidebar}>
-        <Ionicons name="menu" size={26} color="#fff" />
+      {/* Toggle button (gear) */}
+      <TouchableOpacity
+        style={[styles.hamburger, { top: safeTop }]}
+        onPress={openSidebar}
+      >
+        <Ionicons name="settings" size={24} color="#fff" />
       </TouchableOpacity>
 
       {open && (
@@ -131,8 +140,8 @@ const MobileSidebar: React.FC = () => {
 const styles = StyleSheet.create({
   hamburger: {
     position: "absolute",
-    top: 18,
-    left: 16,
+    // top value is set dynamically based on safe area
+    left: 16, // Back to left side
     zIndex: 30,
     backgroundColor: "#232345",
     padding: 10,

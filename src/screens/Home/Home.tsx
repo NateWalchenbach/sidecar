@@ -25,6 +25,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { AVAILABLE_CATEGORIES } from "../../types/categories";
 import MobileSidebar from "../../components/ui/MobileSidebar";
+import { PlaidLinkButton } from "../../components/PlaidLinkButton";
+import { useAuth } from "../../contexts/AuthContext";
 
 // Lightweight pure component for categories bar to avoid inline IIFE returning raw text nodes
 const CategoriesBar = ({
@@ -109,6 +111,7 @@ const CategoriesBar = ({
 
 const Home: React.FC = () => {
   const navigation = useNavigation<any>();
+  const { user } = useAuth();
   const [budgets, setBudgets] = useState<Budget[]>(DEFAULT_BUDGETS);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newCompany, setNewCompany] = useState("");
@@ -121,12 +124,53 @@ const Home: React.FC = () => {
     progress,
     updateTransactionCategory,
     addTransaction,
+    refreshTransactions,
+    isPlaidLinked,
   } = useTransactions();
-  const [showAllTransactions, setShowAllTransactions] = useState(false);
+
+  // Extract first name from user data
+  const getFirstName = () => {
+    if (user) {
+      // Try to get name from user metadata first
+      const fullName =
+        user.user_metadata?.full_name || user.user_metadata?.name;
+      if (fullName) {
+        const firstName = fullName.split(" ")[0];
+        return firstName;
+      }
+
+      // Fall back to extracting from email
+      if (user.email) {
+        const nameFromEmail = user.email.split("@")[0];
+        // Clean up common patterns and capitalize
+        const cleanName = nameFromEmail
+          .replace(/[^a-zA-Z]/g, "") // Remove numbers and special chars
+          .toLowerCase();
+        return cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
+      }
+    }
+    return "there";
+  };
+
+  // Helper: Get today's date in the same format as transaction dates
+  const getTodayString = () => {
+    const today = new Date();
+    return today.toLocaleDateString("en-US", {
+      month: "short",
+      day: "2-digit",
+      year: "numeric",
+    });
+  };
+
+  // Helper: Filter transactions for today only
+  const todaysTransactions = React.useMemo(() => {
+    const todayString = getTodayString();
+    return transactions.filter((tx) => tx.date === todayString);
+  }, [transactions]);
 
   // Helper: sorted transactions (newest first) for grouping by date
   const sortedTransactions = React.useMemo(() => {
-    const copy = [...transactions];
+    const copy = [...todaysTransactions];
     copy.sort((a, b) => {
       // Dates stored like 'Sep 05, 2022'
       const da = new Date(a.date).getTime();
@@ -134,13 +178,12 @@ const Home: React.FC = () => {
       return db - da; // newest first
     });
     return copy;
-  }, [transactions]);
+  }, [todaysTransactions]);
 
-  // Get the subset to show (recent vs all)
+  // Dashboard only shows today's transactions
   const visibleTransactions = React.useMemo(
-    () =>
-      showAllTransactions ? sortedTransactions : sortedTransactions.slice(0, 5),
-    [showAllTransactions, sortedTransactions]
+    () => sortedTransactions,
+    [sortedTransactions]
   );
 
   // Group by date preserving order
@@ -238,15 +281,18 @@ const Home: React.FC = () => {
   return (
     <SafeAreaView style={styles.container}>
       <MobileSidebar />
+
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Greeting Header */}
-        <View style={styles.greetingHeader}>
-          <Text style={styles.welcomeText}>👋 Hey there!</Text>
-          <Text style={styles.nameText}>Nate Walchenbach</Text>
+        {/* App Title and Greeting */}
+        <View style={styles.headerSection}>
+          <Text style={styles.appTitle}>SideCar</Text>
+          <Text style={styles.greetingText}>
+            👋 Hey there, {getFirstName()}!
+          </Text>
         </View>
 
         {/* Gradient Balance Card */}
@@ -266,11 +312,7 @@ const Home: React.FC = () => {
 
               <View style={styles.balanceDetails}>
                 <View style={styles.balanceDetailItem}>
-                  <Ionicons
-                    name="arrow-down-circle"
-                    size={18}
-                    color="#32CD32"
-                  />
+                  <Ionicons name="arrow-up-circle" size={18} color="#32CD32" />
                   <Text style={styles.balanceDetailLabel}>Income</Text>
                   <Text style={styles.balanceDetailValue}>
                     ${totalIncome.toLocaleString()}
@@ -278,7 +320,11 @@ const Home: React.FC = () => {
                 </View>
 
                 <View style={styles.balanceDetailItem}>
-                  <Ionicons name="arrow-up-circle" size={18} color="#FF6B6B" />
+                  <Ionicons
+                    name="arrow-down-circle"
+                    size={18}
+                    color="#FF6B6B"
+                  />
                   <Text style={styles.balanceDetailLabel}>Expenses</Text>
                   <Text style={styles.balanceDetailValue}>
                     ${totalExpenses.toLocaleString()}
@@ -288,6 +334,28 @@ const Home: React.FC = () => {
             </View>
           </LinearGradient>
         </View>
+
+        {/* Plaid Integration Section */}
+        {!isPlaidLinked && (
+          <View style={styles.plaidSection}>
+            <Text style={styles.plaidSectionTitle}>Connect Your Bank</Text>
+            <Text style={styles.plaidSectionDescription}>
+              Link your bank account to automatically import transactions
+            </Text>
+            <PlaidLinkButton
+              onSuccess={() => {
+                Alert.alert(
+                  "Success",
+                  "Bank account linked! Syncing transactions...",
+                  [{ text: "OK", onPress: () => refreshTransactions() }]
+                );
+              }}
+              onError={(error) => {
+                console.error("Plaid linking error:", error);
+              }}
+            />
+          </View>
+        )}
 
         {/* Add Transaction Button */}
         <TouchableOpacity
@@ -390,36 +458,30 @@ const Home: React.FC = () => {
           gradientColors={["#232345", "#18192b"]}
         >
           <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>
-              {showAllTransactions ? "All Transactions" : "Recent Transactions"}
-            </Text>
-            {transactions.length > 5 && (
-              <TouchableOpacity
-                style={styles.seeAllButton}
-                onPress={() => setShowAllTransactions((s) => !s)}
-              >
-                <Text style={styles.seeAllText}>
-                  {showAllTransactions ? "Show Less" : "See All"}
-                </Text>
-              </TouchableOpacity>
-            )}
+            <Text style={styles.sectionTitle}>Today's Transactions</Text>
           </View>
 
-          {groupedByDate.map((group, idx) => (
-            <View key={group.date} style={styles.dateGroup}>
-              <Text style={[styles.dateHeader, idx === 0 && { marginTop: 0 }]}>
-                {group.date}
-              </Text>
-              {group.items.map((transaction) => (
-                <View key={transaction.id} style={styles.transactionWrapper}>
-                  <TransactionCard
-                    transaction={transaction}
-                    onUpdateCategory={updateTransactionCategory}
-                  />
-                </View>
-              ))}
-            </View>
-          ))}
+          {visibleTransactions.length === 0 ? (
+            <Text style={styles.noTransactionsText}>No transactions today</Text>
+          ) : (
+            groupedByDate.map((group, idx) => (
+              <View key={group.date} style={styles.dateGroup}>
+                <Text
+                  style={[styles.dateHeader, idx === 0 && { marginTop: 0 }]}
+                >
+                  {group.date}
+                </Text>
+                {group.items.map((transaction) => (
+                  <View key={transaction.id} style={styles.transactionWrapper}>
+                    <TransactionCard
+                      transaction={transaction}
+                      onUpdateCategory={updateTransactionCategory}
+                    />
+                  </View>
+                ))}
+              </View>
+            ))
+          )}
         </Card>
       </ScrollView>
 
@@ -840,6 +902,50 @@ const styles = StyleSheet.create({
     marginTop: 12,
     textTransform: "uppercase",
     letterSpacing: 0.5,
+  },
+  // Plaid section styles
+  plaidSection: {
+    backgroundColor: "#232345",
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 20,
+  },
+  plaidSectionTitle: {
+    color: "#ffffff",
+    fontSize: 18,
+    fontWeight: "600",
+    marginBottom: 8,
+  },
+  plaidSectionDescription: {
+    color: "#cac9df",
+    fontSize: 14,
+    marginBottom: 16,
+    lineHeight: 20,
+  },
+  // Header section styles (now scrollable)
+  headerSection: {
+    alignItems: "center",
+    paddingVertical: 20,
+    paddingHorizontal: 20,
+    paddingTop: 30, // Extra padding at top for spacing
+  },
+  appTitle: {
+    color: "#FFB86B",
+    fontSize: 22,
+    fontWeight: "700",
+    marginBottom: 4,
+  },
+  greetingText: {
+    color: "#cac9df",
+    fontSize: 16,
+    fontWeight: "500",
+  },
+  noTransactionsText: {
+    color: "#cac9df",
+    fontSize: 14,
+    textAlign: "center",
+    paddingVertical: 20,
+    fontStyle: "italic",
   },
 });
 

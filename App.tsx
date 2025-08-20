@@ -6,6 +6,7 @@ import { NavigationContainer, DefaultTheme } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import SplashScreen from "./src/screens/SplashScreen";
 import Home from "./src/screens/Home/Home";
@@ -13,6 +14,7 @@ import HomeStack from "./src/navigation/AppNavigator";
 import InsightsScreen from "./src/screens/Insights/InsightsScreen";
 import ProfileScreen from "./src/screens/Profile/ProfileScreen";
 import AllBudgetCategoriesScreen from "./src/screens/Categories/AllBudgetCategoriesScreen";
+import TransactionsScreen from "./src/screens/Transactions/TransactionsScreen";
 
 // Import authentication components
 import { AuthProvider } from "./src/contexts/AuthContext";
@@ -78,10 +80,12 @@ export default function App() {
 
   if (showSplash) {
     return (
-      <View style={styles.container}>
-        <StatusBar style="light" />
-        <SplashScreen />
-      </View>
+      <SafeAreaProvider>
+        <View style={styles.container}>
+          <StatusBar style="light" />
+          <SplashScreen />
+        </View>
+      </SafeAreaProvider>
     );
   }
 
@@ -101,81 +105,92 @@ export default function App() {
   };
 
   return (
-    <AuthProvider>
-      <AuthWrapper>
-        <NavigationContainer theme={DarkTheme}>
-          <StatusBar style="light" />
-          <Tab.Navigator
-            screenOptions={({ route }) => ({
-              tabBarIcon: ({ focused, color, size }) => {
-                let iconName: any;
+    <SafeAreaProvider>
+      <AuthProvider>
+        <AuthWrapper>
+          <NavigationContainer theme={DarkTheme}>
+            <StatusBar style="light" />
+            <Tab.Navigator
+              screenOptions={({ route }) => ({
+                tabBarIcon: ({ focused, color, size }) => {
+                  let iconName: any;
 
-                if (route.name === "Home") {
-                  iconName = focused ? "home" : "home-outline";
-                } else if (route.name === "AllBudgets") {
-                  iconName = focused ? "albums" : "albums-outline";
-                } else if (route.name === "Insights") {
-                  iconName = focused ? "bar-chart" : "bar-chart-outline";
-                } else if (route.name === "Profile") {
-                  iconName = focused ? "person" : "person-outline";
-                }
+                  if (route.name === "Home") {
+                    iconName = focused ? "home" : "home-outline";
+                  } else if (route.name === "Transactions") {
+                    iconName = focused ? "list" : "list-outline";
+                  } else if (route.name === "AllBudgets") {
+                    iconName = focused ? "albums" : "albums-outline";
+                  } else if (route.name === "Insights") {
+                    iconName = focused ? "bar-chart" : "bar-chart-outline";
+                  } else if (route.name === "Profile") {
+                    iconName = focused ? "person" : "person-outline";
+                  }
 
-                return <Ionicons name={iconName} size={size} color={color} />;
-              },
-              tabBarActiveTintColor: "#FFB86B", // Updated to match theme's accent color
-              tabBarInactiveTintColor: "#cac9df", // Light gray for inactive tabs
-              tabBarStyle: {
-                backgroundColor: "#18192b", // Dark background
-                borderTopWidth: 1,
-                borderTopColor: "rgba(255, 255, 255, 0.05)",
-                paddingBottom: 8,
-                paddingTop: 8,
-                height: 64,
-                elevation: 10,
-                shadowColor: "#000",
-                shadowOffset: { width: 0, height: -3 },
-                shadowOpacity: 0.2,
-                shadowRadius: 4,
-              },
-              tabBarLabelStyle: {
-                fontSize: 12,
-                fontWeight: "500",
-                marginBottom: 3,
-              },
-              headerShown: false,
-            })}
-          >
-            <Tab.Screen
-              name="Home"
-              component={HomeStack}
-              options={{
-                tabBarLabel: "Budget",
-              }}
-            />
-            <Tab.Screen
-              name="AllBudgets"
-              component={AllBudgetCategoriesScreen}
-              options={{
-                tabBarLabel: "Categories",
-              }}
-            />
-            <Tab.Screen
-              name="Insights"
-              component={InsightsScreen}
-              options={{
-                tabBarLabel: "Insights",
-              }}
-            />
-            <Tab.Screen
-              name="Profile"
-              component={ProfileScreen}
-              options={{
-                tabBarLabel: "Account",
-              }}
-            />
-          </Tab.Navigator>
-        </NavigationContainer>
-      </AuthWrapper>
-    </AuthProvider>
+                  return <Ionicons name={iconName} size={size} color={color} />;
+                },
+                tabBarActiveTintColor: "#FFB86B", // Updated to match theme's accent color
+                tabBarInactiveTintColor: "#cac9df", // Light gray for inactive tabs
+                tabBarStyle: {
+                  backgroundColor: "#18192b", // Dark background
+                  borderTopWidth: 1,
+                  borderTopColor: "rgba(255, 255, 255, 0.05)",
+                  paddingBottom: 8,
+                  paddingTop: 8,
+                  height: 64,
+                  elevation: 10,
+                  shadowColor: "#000",
+                  shadowOffset: { width: 0, height: -3 },
+                  shadowOpacity: 0.2,
+                  shadowRadius: 4,
+                },
+                tabBarLabelStyle: {
+                  fontSize: 12,
+                  fontWeight: "500",
+                  marginBottom: 3,
+                },
+                headerShown: false,
+              })}
+            >
+              <Tab.Screen
+                name="Home"
+                component={HomeStack}
+                options={{
+                  tabBarLabel: "Budget",
+                }}
+              />
+              <Tab.Screen
+                name="Transactions"
+                component={TransactionsScreen}
+                options={{
+                  tabBarLabel: "Transactions",
+                }}
+              />
+              <Tab.Screen
+                name="AllBudgets"
+                component={AllBudgetCategoriesScreen}
+                options={{
+                  tabBarLabel: "Categories",
+                }}
+              />
+              <Tab.Screen
+                name="Insights"
+                component={InsightsScreen}
+                options={{
+                  tabBarLabel: "Insights",
+                }}
+              />
+              <Tab.Screen
+                name="Profile"
+                component={ProfileScreen}
+                options={{
+                  tabBarLabel: "Account",
+                }}
+              />
+            </Tab.Navigator>
+          </NavigationContainer>
+        </AuthWrapper>
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }

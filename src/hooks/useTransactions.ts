@@ -4,6 +4,9 @@ import { Platform } from "react-native";
 import { Transaction } from "../components/ui/TransactionCard";
 import { CategoryPredictor } from "../lib/categoryPredictor";
 import { on, emit } from "../lib/eventBus";
+import { useAuth } from "../contexts/AuthContext";
+import { DatabaseService } from "../services/DatabaseService";
+import { DatabaseSetup } from "../services/DatabaseSetup";
 
 // Extend the result type from CategoryPredictor
 interface CategoryResult {
@@ -15,14 +18,16 @@ interface CategoryResult {
 }
 
 export function useTransactions() {
+  const { user, session } = useAuth();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [predictionsCompleted, setPredictionsCompleted] = useState(0);
   const [totalTransactions, setTotalTransactions] = useState(0);
   const [hydratedFromCache, setHydratedFromCache] = useState(false);
+  const [isPlaidLinked, setIsPlaidLinked] = useState(false);
   const nextIdRef = useRef<number>(1000);
-  const STORAGE_KEY = "cachedTransactionsV1";
+  const STORAGE_KEY = `cachedTransactionsV2_${user?.id || "anonymous"}`;
 
   function resolveApiBase() {
     const envBase =
@@ -51,7 +56,169 @@ export function useTransactions() {
     return isAndroid ? "http://10.0.2.2:3001" : "http://localhost:3001";
   }
 
+  // Check if user has linked Plaid accounts
+  async function checkPlaidLinkStatus() {
+    if (!user?.id) return false;
+
+    try {
+      const API_BASE = resolveApiBase();
+      const response = await fetch(
+        `${API_BASE}/api/plaid/user/${user.id}/items`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${session?.access_token || ""}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      if (!response.ok) {
+        console.log("No Plaid items found or user not linked");
+        return false;
+      }
+
+      const data = await response.json();
+      const hasItems = data.items && data.items.length > 0;
+      setIsPlaidLinked(hasItems);
+      return hasItems;
+    } catch (error) {
+      console.error("Error checking Plaid link status:", error);
+      return false;
+    }
+  }
+
+  // Load transactions from Supabase database
+  async function loadTransactionsFromDatabase() {
+    if (!user?.id) {
+      console.log("No authenticated user, skipping database load");
+      return [];
+    }
+
+    try {
+      // First check if database is set up properly
+      const setupCheck = await DatabaseSetup.checkAndCreateTables();
+      if (!setupCheck.success) {
+        if (setupCheck.needsSetup) {
+          throw new Error(
+            "Database setup required. Please run the SQL scripts in Supabase Dashboard."
+          );
+        } else {
+          throw new Error(`Database error: ${setupCheck.error}`);
+        }
+      }
+
+      console.log("📊 Loading transactions from database for user:", user.id);
+      const dbTransactions = await DatabaseService.getTransactions(user.id);
+
+      const formattedTransactions = dbTransactions.map((tx) => ({
+        id: tx.id,
+        company: tx.company,
+        amount: tx.amount,
+        date: tx.date,
+        category: tx.category || "Other",
+        description: tx.description || "",
+      }));
+
+      console.log(
+        `✅ Loaded ${formattedTransactions.length} transactions from database`
+      );
+      return formattedTransactions;
+    } catch (error) {
+      console.error("❌ Error loading transactions from database:", error);
+      throw error;
+    }
+  }
+
+  // Sync transactions from Plaid API
+  async function syncTransactionsFromPlaid() {
+    if (!user?.id) {
+      throw new Error("No authenticated user");
+    }
+
+    try {
+      const API_BASE = resolveApiBase();
+      console.log("🔄 Syncing transactions from Plaid for user:", user.id);
+
+      // First get the user's Plaid items
+      const itemsResponse = await fetch(
+        `${API_BASE}/api/plaid/user/${user.id}/items`,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${session?.access_token || ""}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+
+      if (!itemsResponse.ok) {
+        throw new Error(`Failed to get Plaid items: ${itemsResponse.status}`);
+      }
+
+      const itemsData = await itemsResponse.json();
+      const items = itemsData.items || [];
+
+      if (!items.length) {
+        // No Plaid items linked, load from database only
+        const dbTransactions = await loadTransactionsFromDatabase();
+        setTransactions(dbTransactions);
+        return;
+      }
+
+      // Sync transactions for the first item (you can extend this for multiple items)
+      const firstItem = items[0];
+      const syncResponse = await fetch(
+        `${API_BASE}/api/plaid/user/${user.id}/sync-transactions`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${session?.access_token || ""}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ item_id: firstItem.item_id }),
+        }
+      );
+
+      if (!syncResponse.ok) {
+        throw new Error(`Failed to sync transactions: ${syncResponse.status}`);
+      }
+
+      const syncData = await syncResponse.json();
+      console.log(`✅ Synced ${syncData.transactionCount || 0} transactions`);
+
+      // Load updated transactions from database
+      const updatedTransactions = await loadTransactionsFromDatabase();
+      setTransactions(updatedTransactions);
+      setTotalTransactions(updatedTransactions.length);
+      setPredictionsCompleted(updatedTransactions.length);
+
+      // Cache the updated transactions
+      try {
+        await AsyncStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(updatedTransactions)
+        );
+      } catch (error) {
+        console.warn("Failed to cache transactions:", error);
+      }
+    } catch (error) {
+      console.error("❌ Error syncing transactions from Plaid:", error);
+      throw error;
+    }
+  }
+
   useEffect(() => {
+    // Don't proceed if user is not authenticated
+    if (!user?.id || !session) {
+      console.log("⚠️ No authenticated user, clearing transactions");
+      setTransactions([]);
+      setLoading(false);
+      setError(null);
+      setIsPlaidLinked(false);
+      return;
+    }
+
     // 1. Hydrate from local storage immediately so UI has data before network
     (async () => {
       try {
@@ -65,7 +232,8 @@ export function useTransactions() {
             console.log(
               "💾 Hydrated",
               cached.length,
-              "transactions from cache"
+              "transactions from cache for user:",
+              user.id
             );
           }
         }
@@ -80,364 +248,184 @@ export function useTransactions() {
     })();
 
     let cancelled = false;
-    let attemptedAutoLink = false; // guard against infinite retry
 
-    async function autoLinkSandboxItem(API_BASE: string) {
-      if (attemptedAutoLink) return false;
-      attemptedAutoLink = true;
-      try {
-        console.log(
-          "🧪 Attempting automatic sandbox item creation (no linked items detected)..."
-        );
+    async function loadUserTransactions() {
+      if (!user?.id || cancelled) return;
 
-        // Create timeout for requests
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 15000); // 15 second timeout
-
-        const pubResp = await fetch(
-          `${API_BASE}/api/plaid/sandbox/public-token`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            signal: controller.signal,
-          }
-        );
-        clearTimeout(timeoutId);
-
-        if (!pubResp.ok) {
-          console.warn("Failed to get sandbox public token", pubResp.status);
-          return false;
-        }
-        const { public_token } = await pubResp.json();
-
-        const controller2 = new AbortController();
-        const timeoutId2 = setTimeout(() => controller2.abort(), 15000);
-
-        const exch = await fetch(
-          `${API_BASE}/api/plaid/exchange-public-token`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ public_token, institution: "Auto Sandbox" }),
-            signal: controller2.signal,
-          }
-        );
-        clearTimeout(timeoutId2);
-        if (!exch.ok) {
-          console.warn("Sandbox exchange failed", exch.status);
-          return false;
-        }
-        console.log("✅ Sandbox item linked automatically. Retrying sync...");
-        return true;
-      } catch (e) {
-        console.warn("Auto sandbox link failed", (e as any)?.message);
-        if ((e as any)?.name === "AbortError") {
-          console.warn("Auto sandbox link timed out after 15 seconds");
-        }
-        return false;
-      }
-    }
-    async function initialSyncFromPlaid() {
       try {
         setLoading(true);
-        const API_BASE = resolveApiBase();
-        console.log("🔄 Initial Plaid transaction load from", API_BASE);
+        setError(null);
 
-        // First get all linked items
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 30000);
+        // First, check if user has Plaid linked
+        const hasPlaidLink = await checkPlaidLinkStatus();
 
-        let resp = await fetch(`${API_BASE}/api/plaid/items`, {
-          method: "GET",
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-
-        if (!resp.ok) {
-          throw new Error(`Failed to get Plaid items: ${resp.status}`);
-        }
-
-        const itemsData = await resp.json();
-        const items = itemsData.items || [];
-        console.log(`📋 Found ${items.length} linked Plaid items`);
-
-        if (!items.length) {
-          // No items - try auto-linking
-          setError(
-            "No linked Plaid items yet. Creating a sandbox item automatically..."
+        if (hasPlaidLink) {
+          // User has Plaid linked, try to sync and load from Plaid
+          console.log(
+            "🔗 User has Plaid linked, attempting to sync transactions"
           );
-          const linked = await autoLinkSandboxItem(API_BASE);
-          if (linked) {
-            return await initialSyncFromPlaid();
-          } else {
-            setError(
-              "No linked items. Go to Profile > Settings and tap + to add a sandbox institution, then Sync."
-            );
-            return;
+          await syncTransactionsFromPlaid();
+        } else {
+          // No Plaid linked, load from database only
+          console.log("📊 No Plaid linked, loading from database only");
+          const dbTransactions = await loadTransactionsFromDatabase();
+          if (!cancelled) {
+            setTransactions(dbTransactions);
+            setTotalTransactions(dbTransactions.length);
+            setPredictionsCompleted(dbTransactions.length);
           }
         }
-
-        // Get transactions from the first item
-        const firstItem = items[0];
-        console.log(`🔄 Fetching transactions for item: ${firstItem.item_id}`);
-
-        const controller2 = new AbortController();
-        const timeoutId2 = setTimeout(() => controller2.abort(), 30000);
-
-        resp = await fetch(`${API_BASE}/api/plaid/transactions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ item_id: firstItem.item_id }),
-          signal: controller2.signal,
-        });
-        clearTimeout(timeoutId2);
-
-        if (!resp.ok) {
-          let bodyText = "";
-          try {
-            bodyText = await resp.text();
-          } catch {}
-          const msg = `Plaid transactions failed ${resp.status} ${bodyText}`;
-          console.warn(msg);
-          setError(msg);
-          return;
-        }
-
-        const data = await resp.json();
-        const rawTxs: any[] = data.transactions || [];
-        console.log(`📦 Received ${rawTxs.length} raw transactions from Plaid`);
-
-        // Transform raw Plaid transactions to our format
-        const transformedTxs = rawTxs.map((t, index) => {
-          const company = t.merchant_name || t.name || "Unknown";
-          const amount =
-            t.amount > 0 ? -Math.abs(t.amount) : Math.abs(t.amount); // Plaid: positive = expense, we want negative = expense
-          const date = new Date(t.date).toLocaleDateString("en-US", {
-            month: "short",
-            day: "2-digit",
-            year: "numeric",
-          });
-
-          return {
-            id: `plaid_${t.transaction_id}`,
-            company,
-            amount,
-            date,
-            category: undefined,
-            description: t.name !== company ? t.name : undefined,
-          };
-        });
-
-        console.log(
-          `🔄 Transformed ${transformedTxs.length} transactions, running categorization...`
-        );
-
-        if (cancelled) return;
-        setTotalTransactions(transformedTxs.length);
-        const predicted: Transaction[] = [];
-        let completed = 0;
-        for (const baseTx of transformedTxs) {
-          try {
-            const result: any = await CategoryPredictor.predictCategory({
-              company: baseTx.company,
-              amount: baseTx.amount,
-              description: baseTx.description,
-            });
-            if (result?.id) baseTx.category = result.id;
-          } catch {}
-          predicted.push(baseTx);
-          completed++;
-          if (!cancelled) setPredictionsCompleted(completed);
-        }
+      } catch (error: any) {
         if (!cancelled) {
-          setTransactions(predicted);
-          try {
-            await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(predicted));
-          } catch {}
-        }
-        console.log("✅ Initial Plaid transaction load complete");
-      } catch (e: any) {
-        if (!cancelled) {
-          console.error("❌ Initial Plaid load failed", e);
-          const msg = e?.message || "Initial Plaid load failed";
-
-          // Provide more specific error messages
-          if (e?.name === "AbortError") {
-            setError(
-              `Request timed out after 30 seconds. Check if backend is running at ${resolveApiBase()}`
-            );
-          } else if (msg.includes("Network")) {
-            setError(
-              `${msg} - Is the backend server running & reachable? (Expected base: ${resolveApiBase()})`
-            );
-          } else if (msg.includes("Failed to fetch")) {
-            setError(
-              `Cannot reach backend at ${resolveApiBase()}. Is the server running?`
-            );
-          } else {
-            setError(msg);
-          }
-          // Fallback: attempt to load bundled sample so UI isn't empty
-          try {
-            const sample = require("../data/transactions.json");
-            if (Array.isArray(sample) && sample.length) {
-              console.log(
-                "🟡 Using bundled sample transactions fallback (Plaid unavailable)"
-              );
-              const sampleTx = sample.slice(0, 20).map((s: any, i: number) => ({
-                id: s.id || `sample-${i}`,
-                company: s.company,
-                amount: s.amount,
-                date: s.date,
-                category: s.category,
-                description: s.description,
-              }));
-              setTransactions(sampleTx);
-              try {
-                await AsyncStorage.setItem(
-                  STORAGE_KEY,
-                  JSON.stringify(sampleTx)
-                );
-              } catch {}
-            }
-          } catch {}
+          console.error("❌ Error loading user transactions:", error);
+          setError(error.message || "Failed to load transactions");
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
-    initialSyncFromPlaid();
 
-    const off = on<any>("plaid-sync", async (payload) => {
-      try {
-        let newTxs = payload?.transactions as any[] | undefined;
-        if (!newTxs) {
-          const API_BASE = resolveApiBase();
-          const resp = await fetch(`${API_BASE}/api/plaid/sync-latest`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ count: 30 }),
-          });
-          if (resp.ok) {
-            const data = await resp.json();
-            newTxs = data.transactions || [];
-          }
-        }
-        if (!newTxs || !newTxs.length) return;
-        const predicted: Transaction[] = [];
-        for (const raw of newTxs) {
-          const tx: Transaction = {
-            id: raw.id,
-            company: raw.company,
-            amount: raw.amount,
-            date: raw.date,
-            category: undefined,
-            description: raw.description,
-          };
-          try {
-            const result: any = await CategoryPredictor.predictCategory({
-              company: tx.company,
-              amount: tx.amount,
-              description: tx.description,
-            });
-            if (result?.id) tx.category = result.id;
-          } catch {}
-          predicted.push(tx);
-        }
-        setTransactions((curr) => {
-          const existing = new Set(curr.map((c) => c.id));
-          const filtered = predicted.filter((p) => !existing.has(p.id));
-          const merged = [...filtered, ...curr];
-          (async () => {
-            try {
-              await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-            } catch {}
-          })();
-          return merged;
-        });
-        setTotalTransactions((t) => t + predicted.length);
-        emit("plaid-sync-complete", { added: predicted.length });
-      } catch (e: any) {
-        const msg = e?.message || "Plaid sync listener failed";
-        console.warn(msg, e);
-        setError(msg);
-      }
-    });
+    loadUserTransactions();
 
     return () => {
       cancelled = true;
-      off();
     };
-  }, []);
+  }, [user?.id, session]); // Re-run when user changes
 
+  // Update transaction category
   const updateTransactionCategory = async (
     transactionId: string,
     categoryId: string
   ) => {
+    if (!user?.id) {
+      console.warn("No authenticated user for updating transaction category");
+      return;
+    }
+
     console.log(
-      `🔄 Manually updating transaction ${transactionId} to category ${categoryId}`
+      `🔄 Updating transaction ${transactionId} to category ${categoryId} for user ${user.id}`
     );
 
-    setTransactions((current) =>
-      current.map((tx) =>
+    try {
+      // Update in database
+      await DatabaseService.updateTransaction(user.id, transactionId, {
+        category: categoryId,
+      });
+
+      // Update local state
+      setTransactions((current) =>
+        current.map((tx) =>
+          tx.id === transactionId ? { ...tx, category: categoryId } : tx
+        )
+      );
+
+      // Update cache
+      const updated = transactions.map((tx) =>
         tx.id === transactionId ? { ...tx, category: categoryId } : tx
-      )
-    );
+      );
+      try {
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      } catch (error) {
+        console.warn("Failed to cache updated transactions:", error);
+      }
+    } catch (error) {
+      console.error("Failed to update transaction category:", error);
+      setError("Failed to update transaction category");
+    }
   };
 
+  // Add new transaction
   const addTransaction = async (data: {
     company: string;
     amount: number; // negative = expense, positive = income
     date?: string; // formatted like existing entries
     description?: string;
   }) => {
-    const id = (nextIdRef.current++).toString();
+    if (!user?.id) {
+      console.warn("No authenticated user for adding transaction");
+      return;
+    }
+
     const dateStr =
       data.date ||
       new Date().toLocaleDateString("en-US", { dateStyle: "medium" });
 
-    // Create optimistic transaction without category first
-    const newTx: Transaction = {
-      id,
+    // Create transaction object
+    const newTxData = {
       company: data.company.trim(),
       amount: data.amount,
       date: dateStr,
-      category: undefined,
+      category: "Other", // Default category
       description: data.description,
     };
 
-    setTransactions((curr) => {
-      const updated = [newTx, ...curr];
-      (async () => {
-        try {
-          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-        } catch {}
-      })();
-      return updated;
-    });
-    setTotalTransactions((t) => t + 1);
+    try {
+      // Add to database
+      const dbTransaction = await DatabaseService.addTransaction(
+        user.id,
+        newTxData
+      );
+
+      // Convert to UI format
+      const newTx: Transaction = {
+        id: dbTransaction.id,
+        company: dbTransaction.company,
+        amount: dbTransaction.amount,
+        date: dbTransaction.date,
+        category: dbTransaction.category || "Other",
+        description: dbTransaction.description || "",
+      };
+
+      // Update local state
+      setTransactions((curr) => {
+        const updated = [newTx, ...curr];
+        // Update cache
+        (async () => {
+          try {
+            await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+          } catch (error) {
+            console.warn("Failed to cache transactions:", error);
+          }
+        })();
+        return updated;
+      });
+      setTotalTransactions((t) => t + 1);
+
+      console.log("✅ Transaction added successfully");
+    } catch (error) {
+      console.error("Failed to add transaction:", error);
+      setError("Failed to add transaction");
+    }
+  };
+
+  // Refresh/sync transactions
+  const refreshTransactions = async () => {
+    if (!user?.id) {
+      console.warn("No authenticated user for refreshing transactions");
+      return;
+    }
 
     try {
-      const prediction = (await CategoryPredictor.predictCategory({
-        company: newTx.company,
-        amount: newTx.amount,
-        description: newTx.description,
-      })) as CategoryResult | null;
-      if (prediction) {
-        setTransactions((curr) => {
-          const updated = curr.map((tx) =>
-            tx.id === id ? { ...tx, category: prediction.id } : tx
-          );
-          (async () => {
-            try {
-              await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-            } catch {}
-          })();
-          return updated;
-        });
+      setLoading(true);
+      setError(null);
+
+      const hasPlaidLink = await checkPlaidLinkStatus();
+
+      if (hasPlaidLink) {
+        await syncTransactionsFromPlaid();
+      } else {
+        const dbTransactions = await loadTransactionsFromDatabase();
+        setTransactions(dbTransactions);
+        setTotalTransactions(dbTransactions.length);
+        setPredictionsCompleted(dbTransactions.length);
       }
-    } catch (e) {
-      console.error("Prediction failed for new transaction", e);
+    } catch (error: any) {
+      console.error("❌ Error refreshing transactions:", error);
+      setError(error.message || "Failed to refresh transactions");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -450,7 +438,9 @@ export function useTransactions() {
       total: totalTransactions,
     },
     hydratedFromCache,
+    isPlaidLinked,
     updateTransactionCategory,
     addTransaction,
+    refreshTransactions,
   };
 }
